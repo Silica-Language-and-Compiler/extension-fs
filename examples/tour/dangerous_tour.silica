@@ -1,0 +1,112 @@
+// tour: makes a folder in /tmp, copies a file into it, looks inside, and removes it all again,
+// through extension-fs. It exits with status 2 (:ok) when every step worked.
+//
+//   silica install fs && silica run .
+//
+// Each step is asked for when the reply to the one before it has come. A program whose steps
+// do not depend on each other may ask for several at once: the worker takes them in order.
+module dangerous_tour;
+
+use fs;
+use dangerous_fs;
+
+fn say(s: string) -> atom {
+    sequence proc[device_io]
+        o: atom <- println(s)
+    produces
+        pure o
+    end
+}
+
+fn finish(code: int64) -> boolean {
+    sequence proc[concurrency]
+        r: boolean <- cast_exit(code)
+    produces
+        pure r
+    end
+}
+
+// Asks for step id of the tour, in the folder w.
+fn step(id: int64, w: string, me: actor_ref) -> boolean {
+    case id of {
+        1 -> fs@request(:make_dir, me, id, 448, 0 - 1, 0, w);
+        2 -> fs@request2(:copy_new, me, id, 0, 420, 0, "/etc/hosts", concat(w, "/hosts"));
+        3 -> fs@request(:chmod, me, id, 384, 4095, 1, concat(w, "/hosts"));
+        4 -> fs@request(:walk_enter, me, id, 0, 0, 0, w);
+        5 -> fs@request(:walk_batch, me, id, 0, 0, 0, "");
+        6 -> fs@request(:walk_remove, me, id, 0, 0, 0, "hosts");
+        7 -> fs@request(:walk_leave, me, id, 0, 0, 0, "");
+        8 -> fs@request(:rmdir, me, id, 0, 0, 0, w);
+        _: int64 -> finish(2)
+    }
+}
+
+fn did(id: int64, value: int64) -> string {
+    case id of {
+        1 -> "made a folder";
+        2 -> concat(concat("copied ", fs@decimal(value)), " bytes");
+        3 -> concat("the file's mode is now decimal ", fs@decimal(value));
+        5 -> concat("files in the folder: ", fs@decimal(value));
+        6 -> "removed the file";
+        8 -> "removed the folder";
+        _: int64 -> "..."
+    }
+}
+
+fn on_reply(r: { id: int64, op: atom, ok: boolean, value: int64, error_code: int64, error_name: string, error_text: string, body: string }, w: string, me: actor_ref) -> boolean {
+    case r.ok of {
+        true -> {
+            _: atom <- say(did(r.id, r.value));
+            step(r.id + 1, w, me)
+        };
+        false -> {
+            _: atom <- say(concat(concat(concat("step ", fs@decimal(r.id)), ": "), r.error_text));
+            finish(1)
+        }
+    }
+}
+
+// The state is the folder's path.
+fn guide(msg: (:fs_reply, string), w: string) -> (:no_reply, string) {
+    case msg of {
+        (:fs_reply, raw: string) -> {
+            sequence proc[transport, concurrency]
+                me: actor_ref <- self();
+                rc: (:ok, string) | (:rejected, atom) <- recreate(raw, { max_bytes: 1048576 });
+                _: boolean <- case rc of {
+                    (:ok, text: string) -> on_reply(fs@decode(text), w, me);
+                    (:rejected, _why: atom) -> finish(1)
+                }
+            produces
+                pure (:no_reply, w)
+            end
+        }
+    }
+}
+
+fn region_dump_limit() -> int64 {
+    0
+}
+
+fn reporter(report: string, state: int64) -> (:no_reply, int64) {
+    sequence proc[device_io]
+        _: atom <- println_stderr(report)
+    produces
+        pure (:no_reply, state)
+    end
+}
+
+fn main() -> int64 {
+    sequence proc[concurrency, device_io]
+        rep: actor_ref <- spawn(0, reporter, stack_policy(0, :release_on_return), state_policy(:keep_state_area));
+        _: atom <- register_failure_reporter(rep);
+        _w: dangerous_actor_ref <- spawn_dangerous_registered(0, dangerous_fs@worker, :dangerous_fs_worker, stack_policy(0, :release_on_return), state_policy(:keep_state_area));
+        now: int64 <- current_time();
+        w: string <- concat("/tmp/silica-fs-tour-", fs@decimal(now));
+        me: actor_ref <- spawn(w, guide, stack_policy(0, :release_on_return), state_policy(:keep_state_area));
+        _: boolean <- step(1, w, me);
+        code: int64 <- wait_for_exit()
+    produces
+        pure code
+    end
+}

@@ -1,0 +1,275 @@
+// Tests for dangerous_fs and fs together: a real worker changes real files, all of them in one
+// new folder in /tmp, which the test makes (mode 0700), and removes at the end. When that folder
+// cannot be made, because the name is taken say, the test fails and does nothing else.
+//
+// The worker answers in order, so once the folder is there the client asks for everything at
+// once and checks each reply by its id.
+module dangerous_fs_test;
+
+use fs;
+use dangerous_fs;
+
+fn check(name: string, ok: boolean) -> boolean {
+    case ok of {
+        true -> true;
+        false -> {
+            sequence proc[device_io]
+                _: atom <- print("FAIL ");
+                _: atom <- println(name)
+            produces
+                pure false
+            end
+        }
+    }
+}
+
+// ---- what is asked --------------------------------------------------------------------------
+
+fn one(me: actor_ref, id: int64, op: atom, a: int64, b: int64, c: int64, path: string) -> boolean {
+    fs@request(op, me, id, a, b, c, path)
+}
+
+// Two paths in the folder w; a and b are the op's.
+fn two(me: actor_ref, id: int64, op: atom, a: int64, b: int64, w: string, from: string, to: string) -> boolean {
+    fs@request2(op, me, id, a, b, 0, concat(w, from), concat(w, to))
+}
+
+fn ask_files(me: actor_ref, w: string) -> boolean {
+    _1: boolean <- one(me, 2, :make_dir, 511, 19, 0, concat(w, "m"));
+    _2: boolean <- one(me, 3, :chmod, 0, 0, 3, concat(w, "m"));
+    _3: boolean <- one(me, 4, :make_dir, 511, 0 - 1, 0, concat(w, "m"));
+    _4: boolean <- fs@request2(:copy_new, me, 5, 16, 384, 0, "/etc/hosts", concat(w, "f"));
+    _5: boolean <- fs@request2(:copy_new, me, 6, 16, 384, 0, "/etc/hosts", concat(w, "f"));
+    _6: boolean <- two(me, 7, :copy_new, 16, 384, w, "nope", "g");
+    _7: boolean <- one(me, 8, :chmod, 0, 0, 3, concat(w, "f"));
+    _8: boolean <- one(me, 9, :chmod, 511, 56, 1, concat(w, "f"));
+    _9: boolean <- fs@request2(:symlink, me, 10, 0, 0, 0, "nowhere", concat(w, "dangle"));
+    _10: boolean <- two(me, 11, :rename_new, 0, 0, w, "f", "dangle");
+    _11: boolean <- two(me, 12, :rename, 0, 0, w, "f", "g");
+    _12: boolean <- two(me, 13, :hard_link, 0, 0, w, "g", "h");
+    _13: boolean <- two(me, 14, :hard_link, 0, 0, w, "g", "h");
+    _14: boolean <- one(me, 15, :set_times, 1600000000123456789, 0 - 1500000000, 1, concat(w, "g"));
+    _15: boolean <- one(me, 16, :make_node, 420, 0, 112, concat(w, "p"));
+    // A fifo must not make a copy wait for a writer.
+    _16: boolean <- two(me, 17, :copy_new, 16, 384, w, "p", "x");
+    _17: boolean <- two(me, 18, :copy_node, 0, 0, w, "p", "p2");
+    _18: boolean <- two(me, 19, :copy_attrs, 0, 0, w, "p", "p2");
+    _19: boolean <- two(me, 20, :copy_link, 0, 0, w, "dangle", "d2");
+    _20: boolean <- two(me, 21, :copy_new, 8, 420, w, "g", "k");
+    _21: boolean <- two(me, 22, :copy_attrs, 0, 0, w, "g", "k");
+    _22: boolean <- one(me, 23, :chmod, 0, 0, 3, concat(w, "k"));
+    _23: boolean <- one(me, 24, :writable, 0, 0, 0, concat(w, "g"));
+    _24: boolean <- one(me, 25, :writable, 0, 0, 0, concat(w, "none"));
+    _25: boolean <- one(me, 26, :rmdir, 0, 0, 0, w);
+    _26: boolean <- one(me, 27, :unlink, 0, 0, 0, concat(w, "m"));
+    _27: boolean <- one(me, 28, :frobnicate, 0, 0, 0, concat(w, "m"));
+    _28: boolean <- one(me, 29, :rename, 0, 0, 0, concat(w, "g"));
+    _29: boolean <- two(me, 30, :unlink, 0, 0, w, "g", "h");
+    _30: boolean <- one(me, 31, :chown, 0 - 1, 0 - 1, 0, concat(w, "dangle"));
+    _31: boolean <- two(me, 32, :copy_over, 2, 0, w, "g", "k");
+    _32: boolean <- two(me, 33, :copy_over, 2, 0, w, "g", "none");
+    _33: boolean <- one(me, 34, :make_node, 420, 0, 122, concat(w, "z"));
+    one(me, 35, :make_dir, 511, 0 - 1, 0, "")
+}
+
+// The walk, with the folder it is in swapped for a symbolic link to victim/: what it reads and
+// removes must be in the folder it entered, wherever that has gone.
+fn ask_walk(me: actor_ref, w: string) -> boolean {
+    _1: boolean <- one(me, 40, :make_dir, 448, 0 - 1, 0, concat(w, "victim"));
+    _2: boolean <- two(me, 41, :hard_link, 0, 0, w, "g", "victim/x");
+    _3: boolean <- one(me, 42, :make_dir, 448, 0 - 1, 0, concat(w, "t"));
+    _4: boolean <- two(me, 43, :hard_link, 0, 0, w, "g", "t/x");
+    _5: boolean <- fs@request2(:symlink, me, 44, 0, 0, 0, "victim", concat(w, "vl"));
+    _6: boolean <- one(me, 45, :walk_start, 0, 0, 0, "");
+    _7: boolean <- one(me, 46, :walk_enter, 0, 0, 0, concat(w, "vl"));
+    _8: boolean <- one(me, 47, :walk_enter, 0, 0, 0, concat(w, "t"));
+    _9: boolean <- two(me, 48, :rename, 0, 0, w, "t", "t2");
+    _10: boolean <- fs@request2(:symlink, me, 49, 0, 0, 0, "victim", concat(w, "t"));
+    _11: boolean <- one(me, 50, :walk_batch, 1, 0, 0, "");
+    _12: boolean <- one(me, 51, :walk_remove, 0, 0, 0, "x");
+    _13: boolean <- one(me, 52, :walk_remove, 0, 0, 0, "x");
+    _14: boolean <- one(me, 53, :walk_batch, 1, 0, 0, "");
+    _15: boolean <- one(me, 54, :walk_leave, 0, 0, 0, "");
+    _16: boolean <- one(me, 55, :walk_remove, 1, 0, 0, concat(w, "t2"));
+    _17: boolean <- one(me, 56, :writable, 0, 0, 0, concat(w, "victim/x"));
+    _18: boolean <- one(me, 57, :walk_leave, 0, 0, 0, "");
+    _19: boolean <- one(me, 58, :walk_stat, 0, 0, 0, concat(w, "none"));
+    _20: boolean <- one(me, 59, :walk_stat, 1, 0, 0, concat(w, "t"));
+    _21: boolean <- one(me, 60, :walk_remove, 1, 0, 0, concat(w, "victim"));
+    // A link is removed, not what it leads to.
+    _22: boolean <- one(me, 61, :walk_remove, 0, 0, 0, concat(w, "t"));
+    _23: boolean <- one(me, 62, :walk_enter, 0, 0, 0, concat(w, "m"));
+    _24: boolean <- one(me, 63, :walk_end, 0, 0, 0, "");
+    one(me, 64, :walk_batch, 0, 0, 0, "")
+}
+
+fn ask_cleanup(me: actor_ref, w: string) -> boolean {
+    _1: boolean <- one(me, 100, :unlink, 0, 0, 0, concat(w, "victim/x"));
+    _2: boolean <- one(me, 101, :rmdir, 0, 0, 0, concat(w, "victim"));
+    _3: boolean <- one(me, 102, :unlink, 0, 0, 0, concat(w, "vl"));
+    _4: boolean <- one(me, 103, :unlink, 0, 0, 0, concat(w, "d2"));
+    _5: boolean <- one(me, 104, :unlink, 0, 0, 0, concat(w, "dangle"));
+    _6: boolean <- one(me, 105, :unlink, 0, 0, 0, concat(w, "k"));
+    _7: boolean <- one(me, 106, :unlink, 0, 0, 0, concat(w, "p"));
+    _8: boolean <- one(me, 107, :unlink, 0, 0, 0, concat(w, "p2"));
+    _9: boolean <- one(me, 108, :unlink, 0, 0, 0, concat(w, "g"));
+    _10: boolean <- one(me, 109, :unlink, 0, 0, 0, concat(w, "h"));
+    _11: boolean <- one(me, 110, :rmdir, 0, 0, 0, concat(w, "m"));
+    one(me, 111, :rmdir, 0, 0, 0, w)
+}
+
+// ---- what is answered -----------------------------------------------------------------------
+
+fn failed_as(r: { id: int64, op: atom, ok: boolean, value: int64, error_code: int64, error_name: string, error_text: string, body: string }, name: string) -> boolean {
+    not r.ok and r.error_name == name and length_bytes(r.error_text) > 0 and r.error_code > 0
+}
+
+fn verify_files(r: { id: int64, op: atom, ok: boolean, value: int64, error_code: int64, error_name: string, error_text: string, body: string }) -> boolean {
+    case r.id of {
+        2 -> check("make_dir", r.ok and r.op == :make_dir);
+        3 -> check("make_dir mode and umask", r.ok and r.value == 492);
+        4 -> check("make_dir again", failed_as(r, "EEXIST") and r.value == 1);
+        5 -> check("copy_new", r.ok and r.value > 0);
+        6 -> check("copy_new again", failed_as(r, "EEXIST") and fs@failed_step(r.body) == :create);
+        7 -> check("copy_new missing", failed_as(r, "ENOENT") and fs@failed_step(r.body) == :open);
+        8 -> check("copy_new mode", r.value == 384);
+        9 -> check("chmod some bits", r.ok and r.value == 440);
+        11 -> check("rename_new taken", failed_as(r, "EEXIST"));
+        14 -> check("hard_link taken", failed_as(r, "EEXIST"));
+        17 -> check("copy_new of a fifo", failed_as(r, "EINVAL") and fs@failed_step(r.body) == :open);
+        23 -> check("copy_attrs mode", r.value == 440);
+        24 -> check("writable", r.ok and r.value == 1);
+        25 -> check("not writable", r.ok and r.value == 0);
+        26 -> check("rmdir full", failed_as(r, "ENOTEMPTY"));
+        27 -> check("unlink of a folder", not r.ok);
+        28 -> check("unknown op", failed_as(r, "ENOSYS") and r.op == :unknown);
+        29 -> check("one path for two", failed_as(r, "EINVAL"));
+        30 -> check("two paths for one", failed_as(r, "EINVAL"));
+        33 -> check("copy_over missing", failed_as(r, "ENOENT") and fs@failed_step(r.body) == :create);
+        34 -> check("make_node of no kind", failed_as(r, "EINVAL"));
+        35 -> check("empty path", failed_as(r, "ENOENT"));
+        _: int64 -> check(concat("files: request ", fs@decimal(r.id)), r.ok)
+    }
+}
+
+fn only_file(xs: List[{ name: string, kind: atom, is_empty: boolean, dev: int64, identity: string, locked: boolean, error_name: string, error_text: string }, mem(normal)], name: string) -> boolean {
+    case xs of {
+        []: List[{ name: string, kind: atom, is_empty: boolean, dev: int64, identity: string, locked: boolean, error_name: string, error_text: string }, mem(normal)] -> false;
+        [h: { name: string, kind: atom, is_empty: boolean, dev: int64, identity: string, locked: boolean, error_name: string, error_text: string }, t: List[{ name: string, kind: atom, is_empty: boolean, dev: int64, identity: string, locked: boolean, error_name: string, error_text: string }, mem(normal)]] -> h.name == name and h.kind == :file and not h.is_empty and not h.locked and h.dev != 0 and length_bytes(h.identity) > 2 and none_left(t)
+    }
+}
+
+fn none_left(xs: List[{ name: string, kind: atom, is_empty: boolean, dev: int64, identity: string, locked: boolean, error_name: string, error_text: string }, mem(normal)]) -> boolean {
+    case xs of {
+        []: List[{ name: string, kind: atom, is_empty: boolean, dev: int64, identity: string, locked: boolean, error_name: string, error_text: string }, mem(normal)] -> true;
+        [_h: { name: string, kind: atom, is_empty: boolean, dev: int64, identity: string, locked: boolean, error_name: string, error_text: string }, _t: List[{ name: string, kind: atom, is_empty: boolean, dev: int64, identity: string, locked: boolean, error_name: string, error_text: string }, mem(normal)]] -> false
+    }
+}
+
+fn verify_walk(r: { id: int64, op: atom, ok: boolean, value: int64, error_code: int64, error_name: string, error_text: string, body: string }) -> boolean {
+    case r.id of {
+        45 -> check("walk_start", r.ok and contains(fs@text(r.body), ":"));
+        46 -> check("walk_enter refuses a link", not r.ok);
+        47 -> check("walk_enter", r.ok and r.value == 1 and contains(fs@text(r.body), ":"));
+        50 -> check("walk_batch after the swap", r.ok and r.value == 1 and only_file(fs@entries(r.body), "x"));
+        52 -> check("walk_remove twice", failed_as(r, "ENOENT"));
+        53 -> check("walk_batch at the end", r.ok and r.value == 0 and r.body == "");
+        55 -> check("walk_remove of the emptied folder", r.ok);
+        56 -> check("the link's target survives", r.value == 1);
+        57 -> check("walk_leave with no folder", failed_as(r, "EINVAL"));
+        58 -> check("walk_stat missing", failed_as(r, "ENOENT"));
+        59 -> check("walk_stat of a link", r.ok and fs@entry(r.body).kind == :symlink);
+        60 -> check("walk_remove of a full folder", failed_as(r, "ENOTEMPTY"));
+        64 -> check("walk_end", failed_as(r, "EINVAL"));
+        _: int64 -> check(concat("walk: request ", fs@decimal(r.id)), r.ok)
+    }
+}
+
+// ---- the client -----------------------------------------------------------------------------
+
+fn finish(code: int64) -> boolean {
+    sequence proc[concurrency]
+        r: boolean <- cast_exit(code)
+    produces
+        pure r
+    end
+}
+
+fn begin(r: { id: int64, op: atom, ok: boolean, value: int64, error_code: int64, error_name: string, error_text: string, body: string }, w: string, me: actor_ref) -> boolean {
+    case check("the test's folder", r.ok) of {
+        true -> {
+            _f: boolean <- ask_files(me, w);
+            _w: boolean <- ask_walk(me, w);
+            ask_cleanup(me, w)
+        };
+        false -> {
+            _: boolean <- finish(1);
+            false
+        }
+    }
+}
+
+fn verify(r: { id: int64, op: atom, ok: boolean, value: int64, error_code: int64, error_name: string, error_text: string, body: string }, w: string, me: actor_ref) -> boolean {
+    case r.id == 1 of {
+        true -> begin(r, w, me);
+        false -> case r.id < 40 of {
+            true -> verify_files(r);
+            false -> case r.id < 100 of {
+                true -> verify_walk(r);
+                false -> check(concat("cleanup: request ", fs@decimal(r.id)), r.ok)
+            }
+        }
+    }
+}
+
+// state: the folder, the replies expected next (2, 3, ... in the order asked) and whether all
+// has gone well.
+fn client(msg: (:fs_reply, string), st: { w: string, replies: int64, good: boolean }) -> (:no_reply, { w: string, replies: int64, good: boolean }) {
+    case msg of {
+        (:fs_reply, raw: string) -> {
+            sequence proc[transport, concurrency]
+                me: actor_ref <- self();
+                w: string <- st.w;
+                rc: (:ok, string) | (:rejected, atom) <- recreate(raw, { max_bytes: 1048576 });
+                good: boolean <- case rc of {
+                    (:ok, text: string) -> verify(fs@decode(text), w, me) and st.good;
+                    (:rejected, _why: atom) -> check("recreate", false)
+                };
+                replies: int64 <- st.replies + 1;
+                _: boolean <- case replies == 72 of {
+                    true -> finish(case good of { true -> 2; false -> 1 });
+                    false -> true
+                }
+            produces
+                pure (:no_reply, { w: w, replies: replies, good: good })
+            end
+        }
+    }
+}
+
+fn region_dump_limit() -> int64 {
+    0
+}
+
+fn reporter(report: string, state: int64) -> (:no_reply, int64) {
+    sequence proc[device_io]
+        _: atom <- println_stderr(report)
+    produces
+        pure (:no_reply, state)
+    end
+}
+
+fn main() -> int64 {
+    sequence proc[concurrency, device_io]
+        rep: actor_ref <- spawn(0, reporter, stack_policy(0, :release_on_return), state_policy(:keep_state_area));
+        _: atom <- register_failure_reporter(rep);
+        _w: dangerous_actor_ref <- spawn_dangerous_registered(0, dangerous_fs@worker, :dangerous_fs_worker, stack_policy(0, :release_on_return), state_policy(:keep_state_area));
+        now: int64 <- current_time();
+        w: string <- concat(concat("/tmp/silica-fs-test-", fs@decimal(now)), "/");
+        c: actor_ref <- spawn({ w: w, replies: 0, good: true }, client, stack_policy(0, :release_on_return), state_policy(:keep_state_area));
+        _: boolean <- fs@request(:make_dir, c, 1, 448, 0 - 1, 0, w);
+        code: int64 <- wait_for_exit()
+    produces
+        pure code
+    end
+}
