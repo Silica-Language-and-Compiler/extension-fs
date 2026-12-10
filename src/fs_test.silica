@@ -1,0 +1,81 @@
+// Pure tests for fs: decoding replies built by hand. The worker itself is tested by
+// dangerous_fs_test.silica.
+module fs_test;
+
+use fs;
+
+fn check(name: string, ok: boolean) -> int64 {
+    case ok of {
+        true -> 0;
+        false -> {
+            sequence proc[device_io]
+                _: atom <- print("FAIL ");
+                _: atom <- println(name)
+            produces
+                pure 1
+            end
+        }
+    }
+}
+
+fn reply_tests() -> int64 {
+    good: { id: int64, op: atom, ok: boolean, value: int64, error_code: int64, error_name: string, error_text: string, body: string } <- fs@decode("2:422:131:01:71:00:0:0:rest");
+    bad: { id: int64, op: atom, ok: boolean, value: int64, error_code: int64, error_name: string, error_text: string, body: string } <- fs@decode("1:71:11:11:12:176:EEXIST11:File exists");
+    unknown: { id: int64, op: atom, ok: boolean, value: int64, error_code: int64, error_name: string, error_text: string, body: string } <- fs@decode("1:72:991:11:02:786:ENOSYS1:x");
+    broken: { id: int64, op: atom, ok: boolean, value: int64, error_code: int64, error_name: string, error_text: string, body: string } <- fs@decode("1:72:99");
+    blank: { id: int64, op: atom, ok: boolean, value: int64, error_code: int64, error_name: string, error_text: string, body: string } <- fs@decode("");
+    lying: { id: int64, op: atom, ok: boolean, value: int64, error_code: int64, error_name: string, error_text: string, body: string } <- fs@decode("1:71:11:01:01:00:0:99:x");
+    check("decode ok", good.ok and good.id == 42 and good.op == :copy_new and good.value == 7 and good.error_name == "" and good.body == "0:rest")
+        + check("decode error", not bad.ok and bad.op == :make_dir and bad.value == 1 and bad.error_code == 17 and bad.error_name == "EEXIST" and bad.error_text == "File exists" and bad.body == "")
+        + check("decode unknown op", unknown.op == :unknown and unknown.error_name == "ENOSYS")
+        + check("decode cut short", broken.id == 0 - 1 and not broken.ok)
+        + check("decode empty", blank.id == 0 - 1 and not blank.ok)
+        + check("decode wrong length", lying.id == 0 - 1 or lying.body == "99:x")
+}
+
+fn first(xs: List[{ name: string, kind: atom, is_empty: boolean, dev: int64, identity: string, locked: boolean, error_name: string, error_text: string }, mem(normal)]) -> { name: string, kind: atom, is_empty: boolean, dev: int64, identity: string, locked: boolean, error_name: string, error_text: string } {
+    case xs of {
+        []: List[{ name: string, kind: atom, is_empty: boolean, dev: int64, identity: string, locked: boolean, error_name: string, error_text: string }, mem(normal)] -> fs@entry("");
+        [h: { name: string, kind: atom, is_empty: boolean, dev: int64, identity: string, locked: boolean, error_name: string, error_text: string }, _t: List[{ name: string, kind: atom, is_empty: boolean, dev: int64, identity: string, locked: boolean, error_name: string, error_text: string }, mem(normal)]] -> h
+    }
+}
+
+fn rest(xs: List[{ name: string, kind: atom, is_empty: boolean, dev: int64, identity: string, locked: boolean, error_name: string, error_text: string }, mem(normal)]) -> List[{ name: string, kind: atom, is_empty: boolean, dev: int64, identity: string, locked: boolean, error_name: string, error_text: string }, mem(normal)] {
+    case xs of {
+        []: List[{ name: string, kind: atom, is_empty: boolean, dev: int64, identity: string, locked: boolean, error_name: string, error_text: string }, mem(normal)] -> xs;
+        [_h: { name: string, kind: atom, is_empty: boolean, dev: int64, identity: string, locked: boolean, error_name: string, error_text: string }, t: List[{ name: string, kind: atom, is_empty: boolean, dev: int64, identity: string, locked: boolean, error_name: string, error_text: string }, mem(normal)]] -> t
+    }
+}
+
+fn count(xs: List[{ name: string, kind: atom, is_empty: boolean, dev: int64, identity: string, locked: boolean, error_name: string, error_text: string }, mem(normal)]) -> int64 {
+    case xs of {
+        []: List[{ name: string, kind: atom, is_empty: boolean, dev: int64, identity: string, locked: boolean, error_name: string, error_text: string }, mem(normal)] -> 0;
+        [_h: { name: string, kind: atom, is_empty: boolean, dev: int64, identity: string, locked: boolean, error_name: string, error_text: string }, t: List[{ name: string, kind: atom, is_empty: boolean, dev: int64, identity: string, locked: boolean, error_name: string, error_text: string }, mem(normal)]] -> 1 + count(t)
+    }
+}
+
+fn entry_tests() -> int64 {
+    es: List[{ name: string, kind: atom, is_empty: boolean, dev: int64, identity: string, locked: boolean, error_name: string, error_text: string }, mem(normal)] <- fs@entries("3:a:b1:d1:01:93:9:51:10:0:1:x1:!1:01:00:1:06:EACCES2:no");
+    a: { name: string, kind: atom, is_empty: boolean, dev: int64, identity: string, locked: boolean, error_name: string, error_text: string } <- first(es);
+    b: { name: string, kind: atom, is_empty: boolean, dev: int64, identity: string, locked: boolean, error_name: string, error_text: string } <- first(rest(es));
+    none: List[{ name: string, kind: atom, is_empty: boolean, dev: int64, identity: string, locked: boolean, error_name: string, error_text: string }, mem(normal)] <- fs@entries("");
+    cut: List[{ name: string, kind: atom, is_empty: boolean, dev: int64, identity: string, locked: boolean, error_name: string, error_text: string }, mem(normal)] <- fs@entries("3:a:b1:d1:0");
+    check("entries", count(es) == 2)
+        + check("entry", a.name == "a:b" and a.kind == :dir and not a.is_empty and a.dev == 9 and a.identity == "9:5" and a.locked and a.error_name == "")
+        + check("entry error", b.name == "x" and b.kind == :error and b.error_name == "EACCES" and b.error_text == "no")
+        + check("no entries", count(none) == 0 and count(cut) == 0)
+}
+
+fn small_tests() -> int64 {
+    check("failed_step", fs@failed_step("4:open") == :open and fs@failed_step("6:create") == :create and fs@failed_step("4:read") == :read and fs@failed_step("5:write") == :write and fs@failed_step("") == :none)
+        + check("text", fs@text("3:1:2") == "1:2" and fs@text("") == "")
+        + check("decimal", fs@decimal(0) == "0" and fs@decimal(0 - 120) == "-120" and fs@decimal(1048576) == "1048576")
+}
+
+fn main() -> atom {
+    failures: int64 <- reply_tests() + entry_tests() + small_tests();
+    case failures == 0 of {
+        true -> :ok;
+        false -> :error
+    }
+}
