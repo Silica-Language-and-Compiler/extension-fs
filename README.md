@@ -1,5 +1,11 @@
 # extension-fs
 
+> [!IMPORTANT]
+> **Cryptography: what this extension uses, and where**
+>
+> - **[Cryptography](contract/cryptography.md)**: every algorithm, protocol, key and certificate.
+> - **[Cryptographic bill of materials (CBOM)](contract/cbom.cdx.json)**: the same facts in machine-readable form (CycloneDX 1.6).
+
 Changing the file system from Silica, as an extension a project adds with `silica install fs`:
 make, copy, rename, link and remove files and folders, set their modes, owners and times, and
 walk a folder tree to remove it without ever following a symbolic link out of it.
@@ -31,6 +37,7 @@ complete program.
 silica test src                  # fs_test (pure), dangerous_fs_test (a real worker, in a new folder in /tmp)
 tools/memory_test.sh             # the C wrapper when memory runs out
 tools/package.sh                 # dist/fs.zip, as the release builds it
+python3 -I tools/check_cbom.py   # the CBOM is well formed and agrees with the source
 
 cd examples/tour                 # try the zip the way a user would
 silica install ../../dist/fs.zip

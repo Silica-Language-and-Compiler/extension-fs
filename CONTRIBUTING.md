@@ -34,6 +34,8 @@ pull request descriptions must be in your own words.
 2. **Pull requests**: keep changes focused on a single concern when possible.
    Reference related issues in the PR description. Update `SPEC.md`, the tests and the
    changelog (`SPEC.md` §9) when your change affects behavior that users rely on.
+   A change to the cryptography the extension uses updates `contract/cbom.cdx.json` and
+   `contract/cryptography.md` in the same commit.
 3. **Commits**: write clear commit messages in plain language. Group related
    edits so reviewers can follow the history.
 4. **Continuous Integration**: before a pull request is submitted, all of these must pass:
@@ -41,6 +43,7 @@ pull request descriptions must be in your own words.
    - `tools/memory_test.sh`: the C wrapper when memory runs out.
    - `tools/package.sh`: packaging, which also checks that every exported module is described
      in `SPEC.md`.
+   - `python3 -I tools/check_cbom.py`: the cryptography bill of materials (CBOM).
    - Every program under `examples/`, run against the packaged zip
      (`silica install ../../dist/fs.zip`, then `silica run .`, which must exit 2).
 
