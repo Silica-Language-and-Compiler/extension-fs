@@ -14,7 +14,7 @@ Reading (listing folders, metadata, link targets) belongs to `extension-path`, a
 ### 1.2 Design Principles
 
 - **The caller decides.** The wrapper makes no choices about what to change.
-- **Nothing is lost by accident.** Only `:rename`, `:copy_over`, `:unlink`, `:rmdir` and `:walk_remove` overwrite or remove a file's contents or name. Every other op that makes something fails with `EEXIST` when the name is taken. (`:copy_attrs`, `:chmod`, `:chown` and `:set_times` change attributes.)
+- **Nothing is lost by accident.** Only `:rename`, `:copy_over`, `:unlink`, `:rmdir` and `:walk_remove` overwrite or remove a file's contents or name. Every other op that makes something fails with `EEXIST` when the name is taken. (`:copy_attrs`, `:chmod`, `:chown`, `:set_times` and `:touch` change attributes; `:touch` is also content with a file that is there.)
 - **Whole operations in C.** A copy, and the walk's folder handles, stay on the C side, for speed and so that a path is not looked up twice.
 - **Fail soft, never silent.** An operating-system error is a reply with `ok: false`.
 - **Binary safe.** Paths are exact bytes.
@@ -103,7 +103,10 @@ Modes are numbers: 0755 is 493. Where the umask applies, it is the process's.
 | `:chmod` | path | `a` mode; `b` which of its bits to set (4095 for all), the others being kept; `c` a sum of 1 to follow a symbolic link and 2 to do nothing when the mode is right already | `value` is the mode path then has. `ENOTSUP` when the system cannot set a link's own mode. `b` 0 with `c` 3 changes nothing and tells the mode |
 | `:chown` | path | `a` user id, `b` group id, -1 to keep | A symbolic link is not followed |
 | `:set_times` | path | `a` access and `b` modification time, in nanoseconds since the epoch; `c` 1 to follow a symbolic link | |
+| `:touch` | path | `a` a sum of the flags below; `b` access and `c` modification time, in nanoseconds since the epoch, with flag 16 | Sets one time or both, and with flag 4 makes an empty file (mode 0666, less the umask) when there is none. A file that is there keeps its contents, and is never waited on. `value` is 1 when the file was made |
 | `:writable` | path | | `value` is 1 when this user may write path (`access`), else 0. Always ok. Changes nothing |
+
+Touch flags: 1 set the access time, 2 set the modification time, 4 make the file when there is none, 8 follow a symbolic link, 16 set to `b` and `c` instead of to now. What `touch file` does is 15. A time that is not set keeps its value, which `:set_times` can only do by being told it. Setting both times to now (1 and 2 without 16) is allowed to anyone who may write the file; every other combination only to its owner. Without flag 8, a symbolic link's own times are set. When the file could not be made, `fs@failed_step(body)` is `:create`.
 
 **Copying**
 
@@ -154,7 +157,7 @@ If `recreate` rejects a reply as larger than your `max_bytes`, the op was still 
 | `entry(body: string)` | The entry of a `:walk_stat` reply; kind `:unknown` and name `""` when malformed |
 | `entries(body: string)` | `List[<entry>, mem(normal)]`, of a `:walk_batch` reply, in the folder's order |
 | `text(body: string) -> string` | A body's first field: an identity |
-| `failed_step(body: string) -> atom` | `:open :create :read :write`, or `:none` (§3.4) |
+| `failed_step(body: string) -> atom` | Of a failed copy or `:touch`: `:open :create :read :write`, or `:none` (§3.4) |
 | `decimal(n: int64) -> string` | n in decimal |
 
 The reply's type, written out (Silica has no type aliases):
@@ -206,3 +209,4 @@ Names `error_name` may have: `EPERM ENOENT EINTR EIO ENXIO EBADF EAGAIN ENOMEM E
 | Version | Change |
 |---------|--------|
 | 0.1.0 | First release |
+| 0.2.0 | `:touch` |

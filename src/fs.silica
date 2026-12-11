@@ -196,6 +196,7 @@ fn op_name(code: int64) -> atom {
         22 -> :walk_leave;
         23 -> :walk_remove;
         24 -> :walk_end;
+        25 -> :touch;
         _: int64 -> :unknown
     }
 }
@@ -246,8 +247,8 @@ fn text(body: string) -> string {
     t
 }
 
-// Where a failed :copy_new or :copy_over went wrong: :open the source, :create (open) the
-// target, :read or :write. :none for a body that does not say.
+// Where a failed :copy_new, :copy_over or :touch went wrong: :open the source, :create (open)
+// the target, :read or :write. :none for a body that does not say.
 fn failed_step(body: string) -> atom {
     case text(body) of {
         "open" -> :open;

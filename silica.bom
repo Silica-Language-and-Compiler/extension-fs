@@ -13,8 +13,8 @@
 
 [package]
 name = "fs"            # the repository and release zip name, less "extension-"
-version = "0.1.0"                  # the lowest version the next release may take (see README)
-description = "Changing the file system from Silica: make, copy, rename, link, chmod and remove files and folders, through a C wrapper."
+version = "0.2.0"                  # the lowest version the next release may take (see README)
+description = "Changing the file system from Silica: make, touch, copy, rename, link, chmod and remove files and folders, through a C wrapper."
 license = "Apache-2.0"
 repository = "Silica-Language-and-Compiler/extension-fs"   # GitHub owner/name
 authors = ["fs contributors"]

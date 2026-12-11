@@ -72,6 +72,7 @@ static int trial(int which, long k, int one) {
     case 2: told = call(OP_WALK_BATCH, 1, 0); happened = levels[0].next > 0; break;
     case 3: told = call(OP_WALK_LEAVE, 0, 0); happened = depth == 0; break;
     case 4: told = call(OP_MAKE_DIR, 0700, name); happened = stat(name, &st) == 0; break;
+    case 5: told = call(OP_TOUCH, 15, name); happened = stat(name, &st) == 0; break;
     default: told = call(OP_WALK_END, 0, 0); happened = depth == 0; break;
     }
     allowed = -1;
@@ -87,7 +88,7 @@ static int trial(int which, long k, int one) {
 }
 
 int main(void) {
-    static const char *names[] = { "walk_enter", "walk_enter, inside", "walk_batch", "walk_leave", "make_dir", "walk_end" };
+    static const char *names[] = { "walk_enter", "walk_enter, inside", "walk_batch", "walk_leave", "make_dir", "touch", "walk_end" };
     char path[300], tail[200];
     int which, one, bad = 0, i;
     memset(tail, 'n', sizeof tail);
@@ -97,7 +98,7 @@ int main(void) {
         snprintf(path, sizeof path, "full/%d%s", i, tail);
         close(open(path, O_WRONLY | O_CREAT | O_EXCL, 0600));
     }
-    for (which = 0; which < 6; which++) for (one = 0; one < 2; one++) {
+    for (which = 0; which < 7; which++) for (one = 0; one < 2; one++) {
         long k;
         int status = 0, trials = 0;
         for (k = 0; k < 10000; k++) {

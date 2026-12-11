@@ -42,6 +42,7 @@ fn op_code(op: atom) -> int64 {
         :walk_leave -> 22;
         :walk_remove -> 23;
         :walk_end -> 24;
+        :touch -> 25;
         _: atom -> 0
     }
 }
