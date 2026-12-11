@@ -67,7 +67,7 @@ enum {
     OP_MAKE_DIR = 1, OP_UNLINK, OP_RMDIR, OP_RENAME, OP_RENAME_NEW, OP_HARD_LINK, OP_SYMLINK,
     OP_CHMOD, OP_CHOWN, OP_SET_TIMES, OP_MAKE_NODE, OP_WRITABLE, OP_COPY_NEW, OP_COPY_OVER,
     OP_COPY_LINK, OP_COPY_NODE, OP_COPY_ATTRS, OP_WALK_START, OP_WALK_STAT, OP_WALK_ENTER,
-    OP_WALK_BATCH, OP_WALK_LEAVE, OP_WALK_REMOVE, OP_WALK_END
+    OP_WALK_BATCH, OP_WALK_LEAVE, OP_WALK_REMOVE, OP_WALK_END, OP_TOUCH
 };
 
 typedef struct silica_fs_tagged {
@@ -264,6 +264,34 @@ static void do_set_times(const char *path, int64_t atime, int64_t mtime, int64_t
     done(utimensat(AT_FDCWD, path, t, follow ? 0 : AT_SYMLINK_NOFOLLOW));
 }
 
+/* The one field of :touch and the copies: the step that failed. */
+static void fail_at(const char *step, int code) {
+    if (error != 0) return;
+    fail(code);
+    field(&payload, step);
+}
+
+/* flags: 1 set the access time, 2 the modification time, 4 make the file if there is none, 8
+   follow a symbolic link, 16 to atime and mtime instead of now. The system's own "now" is
+   allowed to whoever may write the file; other times, or only one of the two, to its owner.
+   A file that is there is not opened, so a fifo is not waited on. */
+static void do_touch(const char *path, int64_t flags, int64_t atime, int64_t mtime) {
+    struct timespec t[2];
+    int at_flags = (flags & 8) ? 0 : AT_SYMLINK_NOFOLLOW, fd;
+    t[0] = spec(atime);
+    t[1] = spec(mtime);
+    if (!(flags & 16)) t[0].tv_nsec = t[1].tv_nsec = UTIME_NOW;
+    if (!(flags & 1)) t[0].tv_nsec = UTIME_OMIT;
+    if (!(flags & 2)) t[1].tv_nsec = UTIME_OMIT;
+    if (utimensat(AT_FDCWD, path, t, at_flags) == 0) return;
+    if (errno != ENOENT || !(flags & 4)) { fail(errno); return; }
+    fd = open(path, O_WRONLY | O_CREAT | O_NONBLOCK | O_NOCTTY | O_CLOEXEC | ((flags & 8) ? 0 : O_NOFOLLOW), 0666);
+    if (fd < 0) { fail_at("create", errno); return; }
+    value = 1;
+    done(futimens(fd, t));
+    close(fd);
+}
+
 static void do_make_node(const char *path, int64_t mode, int64_t dev, int64_t letter) {
     mode_t m = (mode_t)mode & 07777;
     switch (letter) {
@@ -276,13 +304,6 @@ static void do_make_node(const char *path, int64_t mode, int64_t dev, int64_t le
 }
 
 /* ---- copies ---- */
-
-/* The copies' one field: the step that failed. */
-static void fail_at(const char *step, int code) {
-    if (error != 0) return;
-    fail(code);
-    field(&payload, step);
-}
 
 static int all_zero(const char *p, size_t n) {
     return n > 0 && p[0] == 0 && memcmp(p, p + 1, n - 1) == 0;
@@ -547,7 +568,7 @@ static void run(int64_t op, int64_t a, int64_t b, int64_t c, const char *args, s
         paths = 2;
         break;
     default:
-        if (op < OP_MAKE_DIR || op > OP_WALK_END) { fail(ENOSYS); return; }
+        if (op < OP_MAKE_DIR || op > OP_TOUCH) { fail(ENOSYS); return; }
     }
     if (paths >= 1 && (p = take_field(&args, end)) == 0) { fail(errno); return; }
     /* One path or two, as the operation wants: anything else is a mistake, best not acted on. */
@@ -564,6 +585,7 @@ static void run(int64_t op, int64_t a, int64_t b, int64_t c, const char *args, s
     case OP_CHMOD: do_chmod(p, a, b, c); break;
     case OP_CHOWN: done(lchown(p, (uid_t)a, (gid_t)b)); break;
     case OP_SET_TIMES: do_set_times(p, a, b, c); break;
+    case OP_TOUCH: do_touch(p, a, b, c); break;
     case OP_MAKE_NODE: do_make_node(p, a, b, c); break;
     case OP_WRITABLE: value = access(p, W_OK) == 0; break;
     case OP_COPY_NEW: do_copy(p, q, a, 1, b); break;

@@ -7,7 +7,7 @@
 > - **[Cryptographic bill of materials (CBOM)](contract/cbom.cdx.json)**: the same facts in machine-readable form (CycloneDX 1.6).
 
 Changing the file system from Silica, as an extension a project adds with `silica install fs`:
-make, copy, rename, link and remove files and folders, set their modes, owners and times, and
+make, touch, copy, rename, link and remove files and folders, set their modes, owners and times, and
 walk a folder tree to remove it without ever following a symbolic link out of it.
 
 - **`fs`**: pure Silica. Builds requests and decodes replies.

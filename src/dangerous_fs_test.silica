@@ -69,7 +69,12 @@ fn ask_files(me: actor_ref, w: string) -> boolean {
     _31: boolean <- two(me, 32, :copy_over, 2, 0, w, "g", "k");
     _32: boolean <- two(me, 33, :copy_over, 2, 0, w, "g", "none");
     _33: boolean <- one(me, 34, :make_node, 420, 0, 122, concat(w, "z"));
-    one(me, 35, :make_dir, 511, 0 - 1, 0, "")
+    _34: boolean <- one(me, 35, :make_dir, 511, 0 - 1, 0, "");
+    _35: boolean <- one(me, 36, :touch, 15, 0, 0, concat(w, "n"));
+    // Nor must a fifo make a touch wait for a reader.
+    _36: boolean <- one(me, 37, :touch, 15, 0, 0, concat(w, "p"));
+    _37: boolean <- one(me, 38, :touch, 27, 5, 6, concat(w, "dangle"));
+    one(me, 39, :touch, 15, 0, 0, concat(w, "none/n"))
 }
 
 // The walk, with the folder it is in swapped for a symbolic link to victim/: what it reads and
@@ -115,7 +120,8 @@ fn ask_cleanup(me: actor_ref, w: string) -> boolean {
     _9: boolean <- one(me, 108, :unlink, 0, 0, 0, concat(w, "g"));
     _10: boolean <- one(me, 109, :unlink, 0, 0, 0, concat(w, "h"));
     _11: boolean <- one(me, 110, :rmdir, 0, 0, 0, concat(w, "m"));
-    one(me, 111, :rmdir, 0, 0, 0, w)
+    _12: boolean <- one(me, 111, :unlink, 0, 0, 0, concat(w, "n"));
+    one(me, 112, :rmdir, 0, 0, 0, w)
 }
 
 // ---- what is answered -----------------------------------------------------------------------
@@ -148,6 +154,10 @@ fn verify_files(r: { id: int64, op: atom, ok: boolean, value: int64, error_code:
         33 -> check("copy_over missing", failed_as(r, "ENOENT") and fs@failed_step(r.body) == :create);
         34 -> check("make_node of no kind", failed_as(r, "EINVAL"));
         35 -> check("empty path", failed_as(r, "ENOENT"));
+        36 -> check("touch makes a file", r.ok and r.value == 1 and r.op == :touch);
+        37 -> check("touch of a fifo", r.ok and r.value == 0);
+        38 -> check("touch makes nothing without its flag", failed_as(r, "ENOENT") and fs@failed_step(r.body) == :none);
+        39 -> check("touch in no folder", failed_as(r, "ENOENT") and fs@failed_step(r.body) == :create);
         _: int64 -> check(concat("files: request ", fs@decimal(r.id)), r.ok)
     }
 }
@@ -236,7 +246,7 @@ fn client(msg: (:fs_reply, string), st: { w: string, replies: int64, good: boole
                     (:rejected, _why: atom) -> check("recreate", false)
                 };
                 replies: int64 <- st.replies + 1;
-                _: boolean <- case replies == 72 of {
+                _: boolean <- case replies == 77 of {
                     true -> finish(case good of { true -> 2; false -> 1 });
                     false -> true
                 }
